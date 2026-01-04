@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <link rel="manifest" href="manifest.json">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>あかさたなメモ</title>
+    <style>
+        :root { --ios-yellow: #ffcc00; --bg-color: #f2f2f7; }
+        body { font-family: -apple-system, sans-serif; margin: 0; background: var(--bg-color); -webkit-tap-highlight-color: transparent; }
+        header { position: sticky; top: 0; background: #fff; padding: 40px 20px 10px; border-bottom: 1px solid #ccc; z-index: 10; }
+        .list-container { padding-bottom: 100px; }
+        .section-header { background: #f2f2f7; padding: 5px 15px; font-weight: bold; color: #8e8e93; }
+        .memo-item { background: #fff; padding: 15px; border-bottom: 0.5px solid #e5e5e5; cursor: pointer; }
+        
+        .index-bar { position: fixed; right: 2px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; font-size: 11px; color: #007aff; font-weight: bold; z-index: 20; background: rgba(242,242,247,0.7); border-radius: 10px; padding: 5px 2px; }
+        .index-bar span { padding: 4px 5px; }
+
+        #editor { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #fff; display: none; flex-direction: column; z-index: 100; }
+        textarea { flex: 1; border: none; padding: 20px; font-size: 18px; outline: none; -webkit-appearance: none; }
+        .toolbar { padding: 40px 10px 10px; border-bottom: 1px solid #ccc; display: flex; justify-content: space-between; align-items: center; background: #f9f9f9; }
+        .btn-save { color: #007aff; font-weight: bold; border: none; background: none; font-size: 16px; }
+        .btn-cancel { color: #ff3b30; border: none; background: none; font-size: 16px; }
+
+        /* ＋ボタンの修正：z-indexを上げて確実にタップ可能に */
+        .add-button { 
+            position: fixed; bottom: 40px; right: 30px; width: 60px; height: 60px; 
+            border-radius: 30px; background: var(--ios-yellow); border: none; 
+            font-size: 30px; box-shadow: 0 4px 10px rgba(0,0,0,0.3); 
+            z-index: 50; cursor: pointer; display: flex; align-items: center; justify-content: center;
+        }
+    </style>
+</head>
+<body>
+
+<header><h1>メモ</h1></header>
+
+<div class="index-bar" id="indexBar"></div>
+<div class="list-container" id="memoList"></div>
+
+<button class="add-button" onclick="openEditor()">＋</button>
+
+<div id="editor">
+    <div class="toolbar">
+        <button class="btn-cancel" onclick="closeEditor()">キャンセル</button>
+        <div id="editorTitle" style="font-weight:bold;">編集</div>
+        <button class="btn-save" onclick="saveMemo()">完了</button>
+    </div>
+    <textarea id="memoInput" placeholder="メモを入力..."></textarea>
+</div>
+
+<script>
+    const KANA = ["あ","か","さ","た","な","は","ま","や","ら","わ"];
+    let memos = JSON.parse(localStorage.getItem('myMemos') || "[]");
+    let editingIndex = -1;
+
+    function render() {
+        const list = document.getElementById('memoList');
+        const bar = document.getElementById('indexBar');
+        list.innerHTML = ""; bar.innerHTML = "";
+        
+        KANA.forEach(char => {
+            const span = document.createElement('span');
+            span.innerText = char;
+            span.onclick = (e) => {
+                e.preventDefault();
+                const target = document.getElementById('sec-' + char);
+                if(target) target.scrollIntoView({behavior: "smooth"});
+            };
+            bar.appendChild(span);
+
+            const filtered = memos.filter(m => getKanaGroup(m.text[0]) === char);
+            if (filtered.length > 0) {
+                const sec = document.createElement('div');
+                sec.id = 'sec-' + char;
+                sec.className = 'section-header';
+                sec.innerText = char;
+                list.appendChild(sec);
+
+                filtered.forEach(memo => {
+                    const div = document.createElement('div');
+                    div.className = 'memo-item';
+                    div.innerText = memo.text.substring(0, 30);
+                    // 確実にクリックイベントを拾うため
+                    div.addEventListener('click', () => openEditor(memos.indexOf(memo)));
+                    list.appendChild(div);
+                });
+            }
+        });
+    }
+
+    function getKanaGroup(char) {
+        if (!char) return "あ";
+        if (char.match(/[あ-お]/)) return "あ";
+        if (char.match(/[か-ご]/)) return "か";
+        if (char.match(/[さ-ぞ]/)) return "さ";
+        if (char.match(/[た-ど]/)) return "た";
+        if (char.match(/[な-の]/)) return "な";
+        if (char.match(/[は-ぼ]/)) return "は";
+        if (char.match(/[ま-も]/)) return "ま";
+        if (char.match(/[や-よ]/)) return "や";
+        if (char.match(/[ら-ろ]/)) return "ら";
+        if (char.match(/[わ-ん]/)) return "わ";
+        return "あ";
+    }
+
+    function openEditor(index = -1) {
+        editingIndex = index;
+        document.getElementById('memoInput').value = index === -1 ? "" : memos[index].text;
+        document.getElementById('editor').style.display = 'flex';
+        // iPhoneで自動でキーボードを出すための処理
+        setTimeout(() => document.getElementById('memoInput').focus(), 100);
+    }
+
+    function closeEditor() {
+        document.getElementById('editor').style.display = 'none';
+    }
+
+    function saveMemo() {
+        const text = document.getElementById('memoInput').value;
+        if (!text.trim()) {
+            closeEditor();
+            return;
+        }
+
+        if (editingIndex !== -1) {
+            if (!confirm("既存のメモを上書き修正しますか？")) return;
+            memos[editingIndex].text = text;
+        } else {
+            memos.push({ text: text, date: Date.now() });
+        }
+
+        // 読み仮名順にソートする機能を追加（あかさたな順を維持するため）
+        memos.sort((a, b) => a.text.localeCompare(b.text, 'ja'));
+
+        localStorage.setItem('myMemos', JSON.stringify(memos));
+        render();
+        closeEditor();
+    }
+
+    render();
+</script>
+</body>
+</html>
